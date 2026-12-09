@@ -22,6 +22,15 @@ func main() {
 		log.Fatal("Failed to initialize database pool")
 	}
 	defer db.Close()
+	rdb, err := connectRedis()
+
+	if err != nil {
+		log.Fatal("Redis connection failed:", err)
+	}
+
+	defer rdb.Close()
+
+	log.Println("Redis connected successfully")
 
 	http.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -51,7 +60,12 @@ func main() {
 			"database": "connected",
 		})
 	})
-
+	http.HandleFunc("POST /api/auth/register", registerHandler(db))
+	http.HandleFunc("POST /api/auth/login", loginHandler(db, rdb))
+	http.HandleFunc("POST /api/auth/logout", logoutHandler(rdb))
+	http.HandleFunc("GET /api/auth/me",
+		requireAuth(rdb, meHandler(db)),
+	)
 	log.Println("MiniPod running on port 8080")
 	log.Fatal(http.ListenAndServe("127.0.0.1:8080", nil))
 }
