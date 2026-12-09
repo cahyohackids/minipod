@@ -66,6 +66,36 @@ func main() {
 	http.HandleFunc("GET /api/auth/me",
 		requireAuth(rdb, meHandler(db)),
 	)
+	http.HandleFunc("GET /api/wallet/balance",
+		requireAuth(rdb, walletBalanceHandler(db)),
+	)
+	http.HandleFunc("GET /api/wallet/transactions",
+		requireAuth(rdb, transactionHistoryHandler(db)),
+	)
+	http.HandleFunc("POST /api/keys",
+		requireAuth(rdb, createAPIKeyHandler(db)),
+	)
+	http.HandleFunc("GET /v1/models",
+		requireAPIKey(db, listModelsHandler),
+	)
+	http.HandleFunc("POST /v1/chat/completions",
+		requireAPIKey(db,
+			rateLimit(rdb,
+				chatCompletionsHandler(db),
+			),
+		),
+	)
+	http.HandleFunc("GET /api/keys",
+		requireAuth(rdb, listAPIKeysHandler(db)),
+	)
+
+	http.HandleFunc("DELETE /api/keys/{id}",
+		requireAuth(rdb, revokeAPIKeyHandler(db)),
+	)
+
+	http.HandleFunc("GET /api/ai/usage",
+		requireAuth(rdb, usageHistoryHandler(db)),
+	)
 	log.Println("MiniPod running on port 8080")
 	log.Fatal(http.ListenAndServe("127.0.0.1:8080", nil))
 }
