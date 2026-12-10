@@ -46,6 +46,11 @@ func registerHandler(db *pgxpool.Pool) http.HandlerFunc {
 
 		address, err := mail.ParseAddress(req.Email)
 
+		if err != nil || address.Address != req.Email ||
+			len(req.Email) > 255 {
+			http.Error(w, "Invalid email", 400)
+			return
+		}
 
 		if !registrationAllowed(req.Email) {
 			http.Error(w, "Registration is invite-only", 403)
