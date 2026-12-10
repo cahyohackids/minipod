@@ -96,6 +96,53 @@ func main() {
 	http.HandleFunc("GET /api/ai/usage",
 		requireAuth(rdb, usageHistoryHandler(db)),
 	)
-	log.Println("MiniPod running on port 8080")
-	log.Fatal(http.ListenAndServe("127.0.0.1:8080", nil))
+	http.HandleFunc("GET /api/templates",
+		requireAuth(rdb, listTemplatesHandler),
+	)
+
+	http.HandleFunc("POST /api/deployments",
+		requireAuth(rdb, createDeploymentHandler(db)),
+	)
+
+	http.HandleFunc("GET /api/deployments",
+		requireAuth(rdb, listDeploymentsHandler(db)),
+	)
+
+	http.HandleFunc("GET /api/deployments/{id}",
+		requireAuth(rdb, getDeploymentHandler(db)),
+	)
+	http.HandleFunc("POST /api/deployments/{id}/start",
+		requireAuth(rdb, deploymentActionHandler(db, "start")),
+	)
+
+	http.HandleFunc("POST /api/deployments/{id}/stop",
+		requireAuth(rdb, deploymentActionHandler(db, "stop")),
+	)
+
+	http.HandleFunc("POST /api/deployments/{id}/restart",
+		requireAuth(rdb, deploymentActionHandler(db, "restart")),
+	)
+
+	http.HandleFunc("DELETE /api/deployments/{id}",
+		requireAuth(rdb, deploymentActionHandler(db, "delete")),
+	)
+	http.HandleFunc("GET /api/deployments/{id}/logs",
+		requireAuth(rdb,
+			containerMonitoringHandler(db, "logs"),
+		),
+	)
+
+	http.HandleFunc("GET /api/deployments/{id}/stats",
+		requireAuth(rdb,
+			containerMonitoringHandler(db, "stats"),
+		),
+	)
+	http.HandleFunc("GET /api/deployments/{id}/preview",
+		requireAuth(rdb, containerPreviewHandler(db)),
+	)
+	go runContainerBillingWorker(db)
+	log.Println("Server running on :8080")
+
+	log.Fatal(http.ListenAndServe(":8080", nil))
+
 }
