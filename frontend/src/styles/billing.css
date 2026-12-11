@@ -1,0 +1,84 @@
+.bl-message {
+  margin-bottom: 16px;
+}
+
+.bl-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-width: 520px;
+}
+
+.bl-presets {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+
+.bl-presets legend {
+  font-size: 13px;
+  font-weight: 550;
+  margin-bottom: 8px;
+}
+
+.bl-preset {
+  border: 1px solid var(--ws-border);
+  border-radius: 7px;
+  background: var(--ws-bg);
+  color: var(--ws-text);
+  padding: 10px 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+.bl-preset:hover {
+  border-color: var(--ws-muted);
+}
+
+.bl-selected {
+  border-color: var(--ws-accent);
+  color: var(--ws-accent);
+}
+
+.bl-form label {
+  font-size: 13px;
+  font-weight: 550;
+}
+
+.bl-form input {
+  width: 100%;
+  border: 1px solid var(--ws-border);
+  border-radius: 7px;
+  background: var(--ws-bg);
+  color: var(--ws-text);
+  padding: 12px 14px;
+}
+
+.bl-row-end {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.bl-pay {
+  text-decoration: none;
+  font-size: 13px;
+  padding: 6px 12px;
+}
+
+/* Two classes so this wins over .ws-status, whatever order the CSS loads in. */
+.ws-status.ws-status-completed {
+  color: #34d399;
+}
+
+.ws-status.ws-status-expired {
+  color: var(--ws-muted);
+}
+
+@media (max-width: 560px) {
+  .bl-presets {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

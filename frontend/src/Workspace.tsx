@@ -1,5 +1,7 @@
 import DeploymentManager from './components/deployments/DeploymentManager'
-import { useEffect, useState } from 'react'
+import TopupPanel from './components/billing/TopupPanel'
+import { readTopupReturn } from './lib/topupReturn'
+import { useCallback, useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { api, ApiError } from './lib/api'
 import './styles/workspace.css'
@@ -232,11 +234,15 @@ function Dashboard({
   user: User
   onLogout: () => void
 }) {
-  const [page, setPage] = useState<Page>('Overview')
+  // Coming back from Sumopod checkout lands on Billing.
+  const [page, setPage] = useState<Page>(
+    () => readTopupReturn().result ? 'Billing' : 'Overview',
+  )
   const [data, setData] = useState<DashboardData | null>(null)
   const [error, setError] = useState('')
   const [refresh, setRefresh] = useState(0)
   const [logoutBusy, setLogoutBusy] = useState(false)
+  const reload = useCallback(() => setRefresh(n => n + 1), [])
 
   const pages: Page[] = [
     'Overview', 'Deployments', 'API Keys', 'Usage', 'Billing',
@@ -430,11 +436,14 @@ function Dashboard({
               )}
 
               {page === 'Billing' && (
-                <div className="ws-panel ws-metric">
-                  <span>Wallet balance</span>
-                  <strong>{credits(data.wallet.balance)}</strong>
-                  <p>Payment integration is not enabled yet.</p>
-                </div>
+                <>
+                  <div className="ws-panel ws-metric">
+                    <span>Wallet balance</span>
+                    <strong>{credits(data.wallet.balance)}</strong>
+                  </div>
+
+                  <TopupPanel onPaid={reload} />
+                </>
               )}
 
               {(page === 'Overview' || page === 'Billing') && (
