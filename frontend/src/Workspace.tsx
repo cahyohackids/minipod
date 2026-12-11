@@ -1,5 +1,7 @@
 import DeploymentManager from './components/deployments/DeploymentManager'
 import TopupPanel from './components/billing/TopupPanel'
+import ApiKeyManager from './components/keys/ApiKeyManager'
+import type { ApiKey } from './components/keys/ApiKeyManager'
 import { readTopupReturn } from './lib/topupReturn'
 import { useCallback, useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
@@ -23,13 +25,6 @@ type Wallet = {
   balance: number | string
 }
 
-type Key = {
-  id: string
-  name: string
-  prefix: string
-  revoked_at: string | null
-}
-
 type Transaction = {
   id: string
   amount: number | string
@@ -48,7 +43,7 @@ type Page = 'Overview' | 'Deployments' | 'API Keys' | 'Usage' | 'Billing'
 type DashboardData = {
   wallet: Wallet
   deployments: Deployment[]
-  keys: Key[]
+  keys: ApiKey[]
   transactions: Transaction[]
   usage: Usage[]
 }
@@ -254,7 +249,7 @@ function Dashboard({
     Promise.all([
       api<Wallet>('/api/wallet/balance'),
       api<{ deployments: Deployment[] }>('/api/deployments'),
-      api<{ keys: Key[] }>('/api/keys'),
+      api<{ keys: ApiKey[] }>('/api/keys'),
       api<{ transactions: Transaction[] }>('/api/wallet/transactions'),
       api<{ usage: Usage[] }>('/api/ai/usage'),
     ]).then(([wallet, deployments, keys, transactions, usage]) => {
@@ -396,23 +391,7 @@ function Dashboard({
               )}
 
               {page === 'API Keys' && (
-                <section className="ws-panel">
-                  <h2>Your API keys</h2>
-                  <p>Manage access to MiniPod AI services.</p>
-
-                  {data.keys.length === 0 && <p>No API keys yet.</p>}
-
-                  {data.keys.map(k => (
-                    <div className="ws-data-row" key={k.id}>
-                      <div>
-                        <strong>{k.name}</strong>
-                        <small className="ws-mono">{k.prefix}••••••••</small>
-                      </div>
-
-                      <Status value={k.revoked_at ? 'revoked' : 'active'} />
-                    </div>
-                  ))}
-                </section>
+                <ApiKeyManager keys={data.keys} onRefresh={reload} />
               )}
 
               {page === 'Usage' && (
