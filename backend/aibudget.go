@@ -19,9 +19,10 @@ import (
 // Counters live in Redis and reset at 00:00 UTC.
 
 const (
-	defaultAIDailyUserTokens   int64 = 20000
-	defaultAIDailyGlobalTokens int64 = 100000
-	aiBudgetKeyTTLSeconds            = 48 * 60 * 60
+	defaultAIDailyUserTokens     int64 = 20000
+	defaultAIDailyGlobalTokens   int64 = 100000
+	defaultAIMaxCompletionTokens int64 = 2048
+	aiBudgetKeyTTLSeconds              = 48 * 60 * 60
 )
 
 var (

@@ -109,6 +109,19 @@ func chatCompletionsHandler(
 			return
 		}
 
+		// Some upstream models ignore max_tokens (reasoning models count
+		// thinking tokens too), so we reserve for a configured ceiling,
+		// never less than what the client asked for.
+		maxCompletionTokens, err := positiveEnv(
+			"AI_MAX_COMPLETION_TOKENS", defaultAIMaxCompletionTokens,
+		)
+		if err != nil {
+			writeAIError(w, 503,
+				"Pricing unavailable", "server_error")
+			return
+		}
+		completionCeiling := max(maxCompletionTokens, int64(req.MaxTokens))
+
 		pricing := ModelPricing{
 			InputPrice:  inputPrice,
 			OutputPrice: outputPrice,
@@ -117,7 +130,7 @@ func chatCompletionsHandler(
 		maxCost, err := calculateAICost(
 			AIUsage{
 				PromptTokens:     maxPromptTokens,
-				CompletionTokens: int64(req.MaxTokens),
+				CompletionTokens: completionCeiling,
 			},
 			pricing,
 		)
@@ -133,7 +146,7 @@ func chatCompletionsHandler(
 		// A limit smaller than one maximum request would reject every
 		// call with a misleading "try again tomorrow". Fail loudly.
 		if err == nil &&
-			(limits.User < maxPromptTokens+1024 ||
+			(limits.User < maxPromptTokens+max(maxCompletionTokens, 1024) ||
 				limits.Global < limits.User) {
 			err = ErrAIBudgetConfig
 		}
@@ -154,7 +167,7 @@ func chatCompletionsHandler(
 
 		hold, err := reserveAIBudget(
 			ctx, rdb, userID,
-			maxPromptTokens+int64(req.MaxTokens),
+			maxPromptTokens+completionCeiling,
 			limits, time.Now(),
 		)
 
@@ -222,7 +235,7 @@ func chatCompletionsHandler(
 
 		// Ensure usage stays within reservation policy.
 		if result.Usage.PromptTokens > maxPromptTokens ||
-			result.Usage.CompletionTokens > int64(req.MaxTokens) ||
+			result.Usage.CompletionTokens > completionCeiling ||
 			result.Usage.PromptTokens <= 0 {
 
 			// Count what upstream really used, then charge the reserved
@@ -239,8 +252,11 @@ func chatCompletionsHandler(
 			settleCancel()
 
 			log.Printf(
-				"Unexpected usage for reservation %s (settled at max: %v)",
-				reservationID, settleErr,
+				"Unexpected usage for reservation %s: prompt=%d (max %d) completion=%d (max %d), settled at max: %v",
+				reservationID,
+				result.Usage.PromptTokens, maxPromptTokens,
+				result.Usage.CompletionTokens, completionCeiling,
+				settleErr,
 			)
 
 			writeAIError(w, 502,

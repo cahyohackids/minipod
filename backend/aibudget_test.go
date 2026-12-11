@@ -129,7 +129,9 @@ func TestChatCompletionsBudgetFlow(t *testing.T) {
 	rdb := useTestBudgetKeys(t)
 
 	// Fake upstream: "fail" -> HTTP 500, "big" -> reports 300 prompt
-	// tokens (more than AI_MAX_PROMPT_TOKENS), otherwise 10 + 5 tokens.
+	// tokens (more than AI_MAX_PROMPT_TOKENS), "think" -> 85 completion
+	// tokens even when max_tokens is 16 (like a reasoning model),
+	// otherwise 10 + 5 tokens.
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		raw, _ := io.ReadAll(r.Body)
 		body := string(raw)
@@ -137,12 +139,15 @@ func TestChatCompletionsBudgetFlow(t *testing.T) {
 			w.WriteHeader(http.StatusInternalServerError)
 			return
 		}
-		prompt := 10
+		prompt, completion := 10, 5
 		if strings.Contains(body, `"big"`) {
 			prompt = 300
 		}
+		if strings.Contains(body, `"think"`) {
+			completion = 85
+		}
 		w.Header().Set("Content-Type", "application/json")
-		fmt.Fprintf(w, `{"id":"x","object":"chat.completion","choices":[{"index":0,"message":{"role":"assistant","content":"hi"},"finish_reason":"stop"}],"usage":{"prompt_tokens":%d,"completion_tokens":5,"total_tokens":%d}}`, prompt, prompt+5)
+		fmt.Fprintf(w, `{"id":"x","object":"chat.completion","choices":[{"index":0,"message":{"role":"assistant","content":"hi"},"finish_reason":"stop"}],"usage":{"prompt_tokens":%d,"completion_tokens":%d,"total_tokens":%d}}`, prompt, completion, prompt+completion)
 	}))
 	defer upstream.Close()
 
@@ -152,7 +157,8 @@ func TestChatCompletionsBudgetFlow(t *testing.T) {
 	t.Setenv("AI_INPUT_PRICE", "10")
 	t.Setenv("AI_OUTPUT_PRICE", "20")
 	t.Setenv("AI_MAX_PROMPT_TOKENS", "100")
-	// Must be >= 100 + 1024. Each request holds 100 + 128 = 228.
+	t.Setenv("AI_MAX_COMPLETION_TOKENS", "200")
+	// Must be >= 100 + max(200, 1024). Each request holds 100 + 200 = 300.
 	t.Setenv("AI_DAILY_USER_TOKENS", "1200")
 	t.Setenv("AI_DAILY_GLOBAL_TOKENS", "1000000")
 
@@ -163,7 +169,11 @@ func TestChatCompletionsBudgetFlow(t *testing.T) {
 
 	handler := chatCompletionsHandler(db, rdb)
 	call := func(prompt string) int {
-		body := `{"model":"test-model","max_tokens":128,"messages":[{"role":"user","content":"` + prompt + `"}]}`
+		maxTokens := "128"
+		if prompt == "think" {
+			maxTokens = "16"
+		}
+		body := `{"model":"test-model","max_tokens":` + maxTokens + `,"messages":[{"role":"user","content":"` + prompt + `"}]}`
 		req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(body))
 		req = req.WithContext(context.WithValue(req.Context(), userIDKey, userID))
 		rec := httptest.NewRecorder()
@@ -187,7 +197,7 @@ func TestChatCompletionsBudgetFlow(t *testing.T) {
 
 	const start = int64(1000 * 1000000)
 	const costPerCall = int64(10*10 + 5*20) // 200 microcredits
-	const maxCost = int64(100*10 + 128*20)  // 3560 microcredits
+	const maxCost = int64(100*10 + 200*20)  // 5000 microcredits
 
 	// 1. Success: charged for real usage; budget keeps 15 tokens.
 	if code := call("hello"); code != http.StatusOK {
@@ -200,12 +210,26 @@ func TestChatCompletionsBudgetFlow(t *testing.T) {
 		t.Fatalf("after call 1: budget user %d global %d, want 15", u, g)
 	}
 
+	// 1b. Upstream ignores max_tokens=16 and returns 85 completion
+	//     tokens. Within the ceiling (200), so it succeeds and is charged
+	//     for real usage: 10*10 + 85*20 = 1800. Budget: 15 + 95 = 110.
+	if code := call("think"); code != http.StatusOK {
+		t.Fatalf("call 1b: want 200, got %d", code)
+	}
+	const thinkCost = int64(10*10 + 85*20)
+	if b, r := wallet(); b != start-costPerCall-thinkCost || r != 0 {
+		t.Fatalf("after call 1b: balance %d reserved %d", b, r)
+	}
+	if u, _ := used(); u != 110 {
+		t.Fatalf("after call 1b: budget %d, want 110", u)
+	}
+
 	// 2. Upstream fails: credits released (not stuck as reserved), but
-	//    the 228-token hold stays counted. Budget: 15 + 228 = 243.
+	//    the 300-token hold stays counted. Budget: 110 + 300 = 410.
 	if code := call("fail"); code != http.StatusBadGateway {
 		t.Fatalf("call 2: want 502, got %d", code)
 	}
-	if b, r := wallet(); b != start-costPerCall || r != 0 {
+	if b, r := wallet(); b != start-costPerCall-thinkCost || r != 0 {
 		t.Fatalf("failed call must not charge or keep a reservation: balance %d reserved %d", b, r)
 	}
 	var pending int
@@ -213,20 +237,20 @@ func TestChatCompletionsBudgetFlow(t *testing.T) {
 	if pending != 0 {
 		t.Fatalf("want no pending reservations, got %d", pending)
 	}
-	if u, _ := used(); u != 243 {
-		t.Fatalf("after failed call: budget %d, want 243", u)
+	if u, _ := used(); u != 410 {
+		t.Fatalf("after failed call: budget %d, want 410", u)
 	}
 
 	// 3. Prompt bigger than allowed: upstream really used 305 tokens.
-	//    The budget must count all 305 (not just the 228 hold), and the
+	//    The budget must count all 305 (not just the 300 hold), and the
 	//    reservation is settled at the reserved maximum.
 	if code := call("big"); code != http.StatusBadGateway {
 		t.Fatalf("call 3: want 502, got %d", code)
 	}
-	if u, g := used(); u != 243+305 || g != 243+305 {
-		t.Fatalf("oversized usage: budget user %d global %d, want %d", u, g, 243+305)
+	if u, g := used(); u != 410+305 || g != 410+305 {
+		t.Fatalf("oversized usage: budget user %d global %d, want %d", u, g, 410+305)
 	}
-	if b, r := wallet(); b != start-costPerCall-maxCost || r != 0 {
+	if b, r := wallet(); b != start-costPerCall-thinkCost-maxCost || r != 0 {
 		t.Fatalf("oversized usage: balance %d reserved %d", b, r)
 	}
 	db.QueryRow(ctx, `SELECT COUNT(*) FROM ai_reservations WHERE user_id = $1 AND status = 'pending'`, userID).Scan(&pending)
@@ -234,13 +258,13 @@ func TestChatCompletionsBudgetFlow(t *testing.T) {
 		t.Fatalf("oversized usage left %d pending reservations", pending)
 	}
 
-	// 4. Pretend most of today's budget is used: 972 + 228 = 1200 fits.
-	rdb.Set(ctx, userKey, 972, time.Hour)
+	// 4. Pretend most of today's budget is used: 900 + 300 = 1200 fits.
+	rdb.Set(ctx, userKey, 900, time.Hour)
 	if code := call("hello again"); code != http.StatusOK {
 		t.Fatalf("call 4: want 200, got %d", code)
 	}
 
-	// 5. 987 + 228 > 1200: blocked before any money moves.
+	// 5. 915 + 300 > 1200: blocked before any money moves.
 	before, _ := wallet()
 	if code := call("one more"); code != http.StatusTooManyRequests {
 		t.Fatalf("call 5: want 429, got %d", code)
