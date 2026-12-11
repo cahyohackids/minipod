@@ -52,6 +52,11 @@ func registerHandler(db *pgxpool.Pool) http.HandlerFunc {
 			return
 		}
 
+		if !registrationAllowed(req.Email) {
+			http.Error(w, "Registration is invite-only", 403)
+			return
+		}
+
 		if len(req.Password) < 12 || len(req.Password) > 72 {
 			http.Error(w, "Password must be 12-72 bytes", 400)
 			return

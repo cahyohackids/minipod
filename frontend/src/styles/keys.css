@@ -1,0 +1,84 @@
+.ak-message {
+  margin-bottom: 16px;
+}
+
+.ak-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: 640px;
+}
+
+.ak-form label {
+  font-size: 13px;
+  font-weight: 550;
+}
+
+.ak-inline {
+  display: flex;
+  gap: 8px;
+}
+
+.ak-inline input {
+  flex: 1;
+  min-width: 0;
+  border: 1px solid var(--ws-border);
+  border-radius: 7px;
+  background: var(--ws-bg);
+  color: var(--ws-text);
+  padding: 10px 14px;
+}
+
+.ak-create {
+  margin-top: 0;
+  white-space: nowrap;
+}
+
+.ak-secret {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 20px;
+  max-width: 640px;
+  padding: 16px;
+  border: 1px solid #fbbf24;
+  border-radius: 10px;
+  background: rgba(251, 191, 36, .06);
+}
+
+.ak-secret > span {
+  color: var(--ws-muted);
+  font-size: 13px;
+}
+
+.ak-example {
+  margin: 0;
+  padding: 12px;
+  border-radius: 7px;
+  background: var(--ws-bg);
+  color: var(--ws-muted);
+  font-size: 12px;
+  overflow-x: auto;
+}
+
+.ak-done {
+  align-self: flex-start;
+  padding: 0;
+}
+
+.ak-row-end {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.ak-revoke {
+  font-size: 13px;
+  padding: 6px 12px;
+}
+
+@media (max-width: 560px) {
+  .ak-inline {
+    flex-direction: column;
+  }
+}

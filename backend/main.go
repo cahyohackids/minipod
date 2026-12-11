@@ -60,6 +60,27 @@ func main() {
 			"database": "connected",
 		})
 	})
+	// Called by Sumopod, not by users: authenticated by the Svix signature.
+	http.HandleFunc("POST /api/payments/webhook", paymentWebhookHandler(db))
+
+	// Sumopod client is optional: without SUMOPOD_PAY_API_KEY the top-up
+	// endpoint answers 503 and the rest of MiniPod keeps working.
+	payClient, err := newSumopodClientFromEnv()
+	if err != nil {
+		log.Println("Top-up disabled:", err)
+		payClient = nil
+	}
+
+	http.HandleFunc("POST /api/payments/topup",
+		requireAuth(rdb, topupHandler(db, payClient)),
+	)
+	http.HandleFunc("GET /api/payments",
+		requireAuth(rdb, paymentHistoryHandler(db)),
+	)
+	http.HandleFunc("GET /api/payments/{order_id}",
+		requireAuth(rdb, paymentStatusHandler(db)),
+	)
+
 	http.HandleFunc("POST /api/auth/register", registerHandler(db))
 	http.HandleFunc("POST /api/auth/login", loginHandler(db, rdb))
 	http.HandleFunc("POST /api/auth/logout", logoutHandler(rdb))
@@ -81,7 +102,7 @@ func main() {
 	http.HandleFunc("POST /v1/chat/completions",
 		requireAPIKey(db,
 			rateLimit(rdb,
-				chatCompletionsHandler(db),
+				chatCompletionsHandler(db, rdb),
 			),
 		),
 	)
@@ -141,8 +162,9 @@ func main() {
 		requireAuth(rdb, containerPreviewHandler(db)),
 	)
 	go runContainerBillingWorker(db)
-	log.Println("Server running on :8080")
+	addr := listenAddr()
+	log.Println("Server running on", addr)
 
-	log.Fatal(http.ListenAndServe(":8080", nil))
+	log.Fatal(http.ListenAndServe(addr, nil))
 
 }

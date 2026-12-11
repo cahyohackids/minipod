@@ -23,9 +23,13 @@ type BillingResult struct {
 	AlreadyApplied bool
 }
 
-func applyTransaction(
+// applyTransactionTx runs the wallet update and ledger insert inside a
+// transaction owned by the caller. The caller must Commit (or Rollback).
+// Use it when the wallet change has to be atomic with other writes,
+// such as marking a payment order as credited.
+func applyTransactionTx(
 	ctx context.Context,
-	db *pgxpool.Pool,
+	tx pgx.Tx,
 	userID string,
 	amount int64,
 	kind string,
@@ -55,27 +59,11 @@ func applyTransaction(
 		return result, ErrInvalidTransaction
 	}
 
-	tx, err := db.BeginTx(ctx, pgx.TxOptions{
-		IsoLevel: pgx.ReadCommitted,
-	})
-
-	if err != nil {
-		return result, err
-	}
-
-	defer func() {
-		cleanupCtx, cancel := context.WithTimeout(
-			context.Background(), 3*time.Second,
-		)
-		defer cancel()
-		_ = tx.Rollback(cleanupCtx)
-	}()
-
 	// Lock wallet agar transaksi tidak bertabrakan.
 	var balance int64
 	var reservedBalance int64
 
-	err = tx.QueryRow(ctx,
+	err := tx.QueryRow(ctx,
 		`SELECT balance, reserved_balance
      FROM wallets
      WHERE user_id = $1
@@ -155,12 +143,50 @@ func applyTransaction(
 		return result, err
 	}
 
-	if err := tx.Commit(ctx); err != nil {
-		return result, err
-	}
-
 	return BillingResult{
 		Balance:        newBalance,
 		AlreadyApplied: false,
 	}, nil
+}
+
+// applyTransaction is the standalone version: it opens its own
+// transaction, applies the change and commits.
+func applyTransaction(
+	ctx context.Context,
+	db *pgxpool.Pool,
+	userID string,
+	amount int64,
+	kind string,
+	reference string,
+) (BillingResult, error) {
+
+	tx, err := db.BeginTx(ctx, pgx.TxOptions{
+		IsoLevel: pgx.ReadCommitted,
+	})
+
+	if err != nil {
+		return BillingResult{}, err
+	}
+
+	defer func() {
+		cleanupCtx, cancel := context.WithTimeout(
+			context.Background(), 3*time.Second,
+		)
+		defer cancel()
+		_ = tx.Rollback(cleanupCtx)
+	}()
+
+	result, err := applyTransactionTx(
+		ctx, tx, userID, amount, kind, reference,
+	)
+
+	if err != nil {
+		return BillingResult{}, err
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return BillingResult{}, err
+	}
+
+	return result, nil
 }

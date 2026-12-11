@@ -98,7 +98,7 @@ func loginHandler(db *pgxpool.Pool, rdb *redis.Client) http.HandlerFunc {
 			Value:    token,
 			Path:     "/",
 			HttpOnly: true,
-			Secure:   false,
+			Secure:   cookieSecure(),
 			SameSite: http.SameSiteLaxMode,
 			MaxAge:   int(sessionTTL.Seconds()),
 		})
