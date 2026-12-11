@@ -102,7 +102,7 @@ func main() {
 	http.HandleFunc("POST /v1/chat/completions",
 		requireAPIKey(db,
 			rateLimit(rdb,
-				chatCompletionsHandler(db),
+				chatCompletionsHandler(db, rdb),
 			),
 		),
 	)
