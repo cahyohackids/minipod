@@ -14,6 +14,11 @@ import (
 	"time"
 )
 
+// Sumopod Managed Payment client (sandbox first).
+// Contract verified on 2026-12-10 with a real sandbox call:
+//   POST {base}/api/v1/payments, header X-Api-Key
+//   201 -> payment_id (UUID), payment_link_url, status "pending", fee, ...
+//   409 -> {"code":"ALREADY_EXISTS"} when order_id was used before.
 
 const (
 	defaultSumopodPayBaseURL   = "https://api-pay-sandbox.sumopod.com"
@@ -58,7 +63,11 @@ type sumopodPayment struct {
 	CreatedAt      *time.Time `json:"created_at"`
 }
 
-
+// newSumopodClientFromEnv reads:
+//
+//	SUMOPOD_PAY_API_KEY     (required)
+//	SUMOPOD_PAY_BASE_URL    (default: sandbox)
+//	SUMOPOD_PAY_LINK_HOSTS  (comma-separated hosts allowed in payment_link_url)
 func newSumopodClientFromEnv() (*sumopodClient, error) {
 	apiKey := strings.TrimSpace(os.Getenv("SUMOPOD_PAY_API_KEY"))
 	if apiKey == "" {
@@ -103,6 +112,8 @@ func newSumopodClient(baseURL, apiKey, linkHosts string) *sumopodClient {
 	}
 }
 
+// CreatePayment asks Sumopod for a QRIS payment link and checks that the
+// answer really belongs to the order we sent before anyone trusts it.
 func (c *sumopodClient) CreatePayment(
 	ctx context.Context,
 	req sumopodCreatePaymentRequest,
