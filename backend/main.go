@@ -60,6 +60,9 @@ func main() {
 			"database": "connected",
 		})
 	})
+	// Called by Sumopod, not by users: authenticated by the Svix signature.
+	http.HandleFunc("POST /api/payments/webhook", paymentWebhookHandler(db))
+
 	http.HandleFunc("POST /api/auth/register", registerHandler(db))
 	http.HandleFunc("POST /api/auth/login", loginHandler(db, rdb))
 	http.HandleFunc("POST /api/auth/logout", logoutHandler(rdb))
